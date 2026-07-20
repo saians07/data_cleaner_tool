@@ -142,6 +142,11 @@ class Deduplicator(BaseCleaner):
         # NOTES:
         # 1. Pertimbangkan atribbut drop_duplicated pada ColumnConfig
         # 2. Pertimbangkan kemungkinan user menghapus data berdasarkan kolom subset tertentu.
+        if self.config.drop_duplicated:
+            before = len(df)
+            df = df.drop_duplicates(subset=self.config.duplicate_subset)
+            report.duplicated_removed = before - len(df)
+
         return df
 
 class StringNormalizer(BaseCleaner):
@@ -155,8 +160,15 @@ class StringNormalizer(BaseCleaner):
         # perhatikan apakah type data adalah string (object di pandas)
         # perhatikan apakah config mengijinkan text stripping
         # perhatikan apakah config ingin melakukan perubahan ke lower case.
-        
-        return df
+        for c in self.config.column_configs:
+            if c.name not in df.columns:
+                continue
+            if pd.api.types.is_string_dtype(df[c.name]):
+                if c.strip_string:
+                    df[c.name] = df[c.name].str.strip()
+                if c.lower_case:
+                    df[c.name] = df[c.name].str.lower()
+        return  df
 
 class AllowedValuesFilter(BaseCleaner):
     def implement(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
@@ -168,5 +180,12 @@ class AllowedValuesFilter(BaseCleaner):
         # perhatikan apakah sedang memproses kolom yang benar
         # perhatikan apakah user memiliki allowed_values spesifik atau kolom bisa menerima value apa saja.
         # ambillah value yang diluar allowed_values untuk diubah menjadi np.nan.
-        
+        for c in self.config.column_configs:
+            if c.name not in df.columns or c.allowed_values is None:
+                continue
+            mask = ~df[c.name].isin(c.allowed_values)
+            n = int(mask.sum())
+            if n:
+                df.loc[mask, c.name] = np.nan
+                report.invalid_values_deleted[c.name] = n
         return df
